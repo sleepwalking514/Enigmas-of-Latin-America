@@ -5,6 +5,7 @@ class Memory:
         self.user_known_info = []
         self.left_question_chance = None
         self.left_answer_chance = None
+        self.left_hint_chance = None
 
     def store_story_and_truth(self, story, truth):
         self.story = story
@@ -34,6 +35,12 @@ class Memory:
 
     def set_left_answer_chance(self, value):
         self.left_answer_chance = value
+
+    def set_left_hint_chance(self, value):
+        self.left_hint_chance = value
+
+    def get_left_hint_chance(self):
+        return self.left_hint_chance
     
     def to_player_agent(self):
         msgs = {}
@@ -50,13 +57,15 @@ class Memory:
     def to_messages(self):
         content_parts = []
         if self.story:
-            content_parts.append(f"当前海龟汤游戏的故事情节: {self.story}")
+            content_parts.append(f"Current story: {self.story}")
         if self.truth:
-            content_parts.append(f"当前海龟汤游戏的故事真相: {self.truth}")
+            content_parts.append(f"Hidden truth: {self.truth}")
         if self.user_known_info:
-            content_parts.append("用户已掌握的信息如下:")
+            content_parts.append("Clues the player has gathered so far:")
             for info in self.user_known_info:
                 content_parts.append(info)
+        if self.left_hint_chance is not None:
+            content_parts.append(f"Remaining hint chances: {self.left_hint_chance}")
 
         combined_content = "\n".join(content_parts)
         if combined_content:
@@ -67,3 +76,4 @@ class Memory:
         self.story = None
         self.truth = None
         self.user_known_info = []
+        self.left_hint_chance = None

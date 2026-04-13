@@ -4,18 +4,18 @@ import json
 import sqlite3
 from haiguitangAgent.config.config import DB_PATH
 # 示例的 SQL 查询参数
-sql_inter_args = '{"keyword": "恐怖", "create_new_story": false}'
+sql_inter_args = '{"keyword": "Aztec", "create_new_story": false}'
 
-# 定义 sql_inter 工具的元信息
+# Tool metadata for the sql_inter function
 sql_inter_tool = {
     "type": "function",
     "function": {
         "name": "sql_inter",
         "description": (
-            "该工具用于与海龟汤游戏的 SQLite 数据库进行交互。主要功能包括："
-            "1. 根据关键词从数据库中搜索海龟汤故事，从搜索结果中选择一个故事，并将其 ID 记录到缓存列表中，以标记该故事已被玩过。"
-            "2. 如果从数据库中获取的海龟汤故事不够精彩，可自主出题并将新故事按照规定格式添加到数据库中。"
-            "使用时，请确保传入的参数为符合 JSON 格式的字符串，例如："
+            "This tool interacts with the Enigmas of Latin America SQLite database. Main functions: "
+            "1. Search for situation puzzle stories by keyword, select one, and mark its ID as used. "
+            "2. If the fetched story is not good enough, create a new story and add it to the database. "
+            "Pass parameters as a valid JSON string, e.g.: "
             f"{sql_inter_args}"
         ),
         "parameters": {
@@ -23,24 +23,24 @@ sql_inter_tool = {
             "properties": {
                 "keyword": {
                     "type": "string",
-                    "description": "用于搜索海龟汤故事的关键词。"
+                    "description": "Keyword to search for stories (e.g. Aztec, Inca, gold, revolution)."
                 },
                 "create_new_story": {
                     "type": "boolean",
-                    "description": "是否自主出题添加新的海龟汤故事到数据库，默认为 False。",
+                    "description": "Whether to create and add a new story to the database. Default: false.",
                     "default": False
                 },
                 "story_content": {
                     "type": "string",
-                    "description": "当 create_new_story 为 True 时，提供新海龟汤故事的内容。"
+                    "description": "When create_new_story is true, the content of the new story."
                 },
                 "keywords": {
                     "type": "string",
-                    "description": "当 create_new_story 为 True 时，提供新海龟汤故事的关键词，多个关键词用逗号分隔。"
+                    "description": "When create_new_story is true, comma-separated keywords for the new story."
                 },
                 "g": {
                     "type": "string",
-                    "description": "全局环境变量，默认值为 globals()。",
+                    "description": "Global environment variable, default globals().",
                     "default": "globals()"
                 }
             },
@@ -49,7 +49,7 @@ sql_inter_tool = {
     }
 }
 
-# 初始化缓存字典和已使用 ID 列表
+# Cache and used IDs
 cache = {}
 used_ids = []
 
@@ -66,7 +66,7 @@ def sql_inter(keyword=None, create_new_story=False, story_content=None, keywords
     :param g: 全局环境变量，默认值为 globals()。
     :return: 执行操作的结果或反馈信息。
     """
-    print("正在调用 sql_inter 工具执行数据库操作...")
+    print("Calling sql_inter tool...")
     # 获取 SQLite 数据库文件路径
     connection = sqlite3.connect(DB_PATH)
 
@@ -83,10 +83,10 @@ def sql_inter(keyword=None, create_new_story=False, story_content=None, keywords
                     selected_story = cursor.fetchone()
                     # 将故事 ID 添加到已使用 ID 列表
                     used_ids.append(story_id)
-                    print(f"已选择故事 ID 为 {story_id} 的海龟汤故事，并记录到已使用 ID 列表中。")
+                    print(f"Selected story ID {story_id}, marked as used.")
                     return json.dumps(selected_story)
                 else:
-                    print(f"缓存中没有包含关键词 '{keyword}' 且未使用过的海龟汤故事，重新查询数据库。")
+                    print(f"No unused stories for keyword '{keyword}' in cache, re-querying database.")
             
             # 根据关键词搜索海龟汤故事，排除已玩过的故事
             search_query = f"SELECT id, story, keywords FROM turtle_soup_stories WHERE keywords LIKE '%{keyword}%'"         
@@ -100,28 +100,28 @@ def sql_inter(keyword=None, create_new_story=False, story_content=None, keywords
                 story_id = selected_story[0]
                 # 将故事 ID 添加到已使用 ID 列表
                 used_ids.append(story_id)
-                print(f"已选择故事 ID 为 {story_id} 的海龟汤故事，并记录到已使用 ID 列表中。")
+                print(f"Selected story ID {story_id}, marked as used.")
                 return json.dumps(selected_story)
             else:
-                print(f"未找到包含关键词 '{keyword}' 的海龟汤故事。")
+                print(f"No stories found for keyword '{keyword}'.")
                 return json.dumps([])
         elif create_new_story:
             if not story_content or not keywords:
-                print("当 create_new_story 为 True 时，必须提供 story_content 和 keywords。")
-                return json.dumps({"error": "缺少必要参数"})
+                print("create_new_story requires story_content and keywords.")
+                return json.dumps({"error": "Missing required parameters"})
             # 插入新的海龟汤故事到数据库
             insert_query = "INSERT INTO turtle_soup_stories (story, keywords) VALUES (?, ?)"
             cursor.execute(insert_query, (story_content, keywords))
             connection.commit()
             new_story_id = cursor.lastrowid
             used_ids.append(new_story_id)
-            print(f"已成功添加新的海龟汤故事，ID 为 {new_story_id}。记录到已使用 ID 列表中。")
+            print(f"New story added with ID {new_story_id}, marked as used.")
             return json.dumps({"new_story_id": new_story_id})
         else:
-            print("未提供有效的参数，请检查输入。")
-            return json.dumps({"error": "未提供有效参数"})
+            print("No valid parameters provided.")
+            return json.dumps({"error": "No valid parameters provided"})
     except Exception as e:
-        print(f"执行数据库操作时出现错误: {e}")
+        print(f"Database error: {e}")
         return json.dumps({"error": str(e)})
     finally:
         connection.close()

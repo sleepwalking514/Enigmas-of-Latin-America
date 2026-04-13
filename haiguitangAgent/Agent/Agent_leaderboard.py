@@ -8,7 +8,7 @@ from rich.console import Console
 from haiguitangAgent.Memory.Memory import Memory
 
 class TurtleSoupLeaderboardAgent:
-    def __init__(self, api_key=OPENAI_API_KEY, model=OPENAI_MODEL, base_url=OPENAI_BASE_URL, q_ids=None):
+    def __init__(self, api_key=OPENAI_API_KEY, model=OPENAI_MODEL, base_url=OPENAI_BASE_URL):
         if api_key is not None:
             self.api_key = api_key
             # print(f"api_key: {self.api_key}")
@@ -63,7 +63,7 @@ class TurtleSoupLeaderboardAgent:
         return self.finished
     
     def get_score(self):
-        return f"得分：{self.scores}/{len(self.question_ids)}"
+        return f"Score: {self.scores}/{len(self.question_ids)}"
     
     def get_left_question_chance(self):
         return self.left_question_chance
@@ -115,60 +115,57 @@ class TurtleSoupLeaderboardAgent:
                 }
             )        
         except Exception as e:
-            return "模型调用报错" + str(e)
+            return "Model API error: " + str(e)
 
         if response is None:
-            return "模型无响应"
+            return "No response from model"
             
         content = response.choices[0].message.content
         print(1)
         print(content)
+        # 如果内容被包裹在 ```json ``` 代码块中，先提取出来
         if '```json' in content and '```' in content:
-        # 去除非 JSON 字符
             content = content.split('```json')[1].split('```')[0].strip()
             print(2)
             print(content)
-            try:
-                # TODO 判断newgame是不是true，是的话就重置获取新的story， 这里prompt要写返回newgame的条件是上一道题出结果了
-                response_data = eval(content)
-                
-                # TODO 这里改成是否有结果 ，
-                bingo = response_data.get("bingo", None)
-                # 返回值中没有bingo，说明是一次提问
-                if bingo is None:
-                    self.left_question_chance -= 1
+        try:
+            json_content = content.replace(': True', ': true').replace(': False', ': false').replace(': None', ': null')
+            response_data = json.loads(json_content)
+
+            bingo = response_data.get("bingo", None)
+            # 返回值中没有bingo，说明是一次提问
+            if bingo is None:
+                self.left_question_chance -= 1
+            else:
+                self.left_answer_chance -= 1
+
+            # 这题结束
+            if bingo or self.left_question_chance < 0 or self.left_answer_chance == 0:
+                if bingo:
+                    response = "Correct! Well done!"
+                    self.scores += 1
                 else:
-                    self.left_answer_chance -= 1
+                    response = "Time's up! The mystery remains unsolved."
 
-                # 这题结束
-                if bingo or self.left_question_chance < 0 or self.left_answer_chance == 0:
-                    # TODO 统计结果 对self.scores进行操作
-                    if bingo:
-                        response = "恭喜你答对了！"
-                        self.scores += 1
-                    else:
-                        response = "未能在限制轮数中揭开谜底~"
+                # 获取新游戏的故事和真相 判断 current question index
+                if self.current_question_index >= len(self.question_ids):
+                    self.finished = True
+                    return "Leaderboard complete!"
 
-                    # 获取新游戏的故事和真相 判断 current question index 
-                    if self.current_question_index >= len(self.question_ids):
-                        self.finished = True
-                        return "打榜完成！"
-                    
-                    # 获取新的游戏故事和真相
-                    self.get_new_game()
-                    
-                    return response
+                # 获取新的游戏故事和真相
+                self.get_new_game()
 
-                elif "user_known_info" in response_data:
-                    self.memory.add_user_known_info(response_data["user_known_info"])
+                return response
 
-                self.memory.set_left_question_chance(self.left_question_chance)
-                self.memory.set_left_answer_chance(self.left_answer_chance)
-                
-                response_message = response_data.get("response_for_user", content)
-                return response_message
-                
-            except json.JSONDecodeError:
-                console.print("智能助手的回复不是有效的JSON格式，无法处理。")
-        else:
-                return content
+            elif "user_known_info" in response_data:
+                self.memory.add_user_known_info(response_data["user_known_info"])
+
+            self.memory.set_left_question_chance(self.left_question_chance)
+            self.memory.set_left_answer_chance(self.left_answer_chance)
+
+            response_message = response_data.get("response_for_user", content)
+            return response_message
+
+        except (json.JSONDecodeError, ValueError):
+            console.print("The assistant's response is not valid JSON.")
+            return content

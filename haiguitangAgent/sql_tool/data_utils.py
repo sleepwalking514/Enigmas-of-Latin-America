@@ -213,10 +213,15 @@ def read_story_by_id(story_id):
         result = cursor.fetchone()
         if result:
             full_story = result[0]
-            # 假设故事情节和真相之间有固定的分隔符 "真相："
-            parts = full_story.split("真相：")
+            # Try English delimiter first, then Chinese for backward compatibility
+            if "Truth:" in full_story:
+                parts = full_story.split("Truth:")
+                prefix = "Story:"
+            else:
+                parts = full_story.split("真相：")
+                prefix = "故事情节："
             if len(parts) == 2:
-                story = parts[0].replace("故事情节：", "").strip()
+                story = parts[0].replace(prefix, "").strip()
                 truth = parts[1].strip()
                 return story, truth
             else:

@@ -32,6 +32,8 @@ class TurtleSoupAgent:
             self.base_url = os.getenv("BASE_URL") 
         self.memory = Memory()
         self.memory.reset()
+        self.hint_chances = 2
+        self.memory.set_left_hint_chance(self.hint_chances)
 
         if messages is not None:
             self.messages = messages
@@ -41,10 +43,13 @@ class TurtleSoupAgent:
         self.client = openai.OpenAI(api_key=self.api_key, base_url=self.base_url)
         print(f"client: {self.client}")
 
+    def get_hint_chances(self):
+        return self.hint_chances
+
     def chat(self, question):
         console = Console()
         self.messages.append({"role": "user", "content": question})
-        # 修改
+        # Trim message history if too long
         if len(self.messages) >= 40:
             self.messages = self.messages.pop(2) 
         
@@ -55,41 +60,40 @@ class TurtleSoupAgent:
         if response is None:
             return {
                 "status": "error",
-                "message": "未获取到有效响应",
+                "message": "No valid response received",
                 "memory": self.memory,
                 "response_content": None
             }
         content = response.choices[0].message.content
+        # Extract JSON from ```json ``` code blocks if present
         if '```json' in content and '```' in content:
-        # 去除非 JSON 字符
             content = content.split('```json')[1].split('```')[0].strip()
-            try:
-                # response_data = json.loads(content)
-                response_data = eval(content)
-                should_reset = response_data.get("new_game", False)
-                if should_reset:
-                    self.memory.reset()
-                    print("记忆已重置，开始新游戏。")
-                if "story" in response_data and "truth" in response_data:
-                    self.memory.store_story_and_truth(response_data["story"], response_data["truth"])
-                    # 更新messagelist的memory
-                    # self.messages[1] = self.memory.to_messages()[0]
-                    self.messages[1:2] = self.memory.to_messages()
-                elif "user_known_info" in response_data:
-                    self.memory.add_user_known_info(response_data["user_known_info"])
-                console.print("**海龟汤助手**:", response_data.get("response_for_user", content))
-                response_message = response_data.get("response_for_user", content)
-            except json.JSONDecodeError:
-                console.print("智能助手的回复不是有效的JSON格式，无法处理。")
-                return {
-                    "status": "error",
-                    "message": "智能助手的回复不是有效的JSON格式，无法处理。",
-                    "memory": self.memory,
-                    "response_content": content
-                }
-        else:
-                console.print("**海龟汤助手**:", content)
-                response_message = content
+        try:
+            # Convert Python-style True/False/None to JSON standard true/false/null
+            json_content = content.replace(': True', ': true').replace(': False', ': false').replace(': None', ': null')
+            response_data = json.loads(json_content)
+            if not isinstance(response_data, dict):
+                raise ValueError(f"Expected JSON object, got: {type(response_data).__name__}")
+            should_reset = response_data.get("new_game", False)
+            if should_reset:
+                self.memory.reset()
+                self.hint_chances = 2
+                self.memory.set_left_hint_chance(self.hint_chances)
+                print("Memory reset, starting new game.")
+            if "story" in response_data and "truth" in response_data:
+                self.memory.store_story_and_truth(response_data["story"], response_data["truth"])
+                self.memory.set_left_hint_chance(self.hint_chances)
+                self.messages[1:2] = self.memory.to_messages()
+            elif response_data.get("user_known_info"):
+                self.memory.add_user_known_info(response_data["user_known_info"])
+            if response_data.get("is_hint", False):
+                self.hint_chances = max(0, self.hint_chances - 1)
+                self.memory.set_left_hint_chance(self.hint_chances)
+            console.print("**Game Master**:", response_data.get("response_for_user", content))
+            response_message = response_data.get("response_for_user", content)
+        except (json.JSONDecodeError, ValueError):
+            console.print("**Game Master (raw)**:", content)
+            response_message = content
 
 
         self.messages.append(response.choices[0].message)
@@ -104,32 +108,29 @@ class TurtleSoupAgent:
 tools = [sql_inter_tool]
 def chat_base(messages, client, model):
     """
-    获得一次模型对用户的响应。若其中需要调用外部函数，
-    则会反复多次调用create_function_response_messages函数获得外部函数响应。
+    Get one model response. If it requests tool calls,
+    repeatedly call create_function_response_messages until done.
     """
     client = client
     model = model
     try:
         response = client.chat.completions.create(
-            model=model,  
+            model=model,
             messages=messages,
             tools=tools,
-            response_format={
-                'type': 'json_object'
-            }
-        )        
+        )
     except Exception as e:
-        print("模型调用报错" + str(e))
+        print("Model API error: " + str(e))
         return None
 
     if response.choices[0].finish_reason == "tool_calls":
-        print("[Debug]模型响应中包含外部函数调用请求，正在处理...")
+        print("[Debug] Tool call requested, processing...")
         print(response)
         print("=============================================")
         while True:
             messages = create_function_response_messages(messages, response)
             response = client.chat.completions.create(
-                model=model,  
+                model=model,
                 messages=messages,
                 tools=tools,
             )
@@ -139,12 +140,11 @@ def chat_base(messages, client, model):
     return response
 
 def create_function_response_messages(messages, response):
-    
     """
-    调用外部工具，并更新消息列表
-    :param messages: 原始消息列表
-    :param response: 模型某次包含外部工具调用请求的响应结果
-    :return：messages，追加了外部工具运行结果后的消息列表
+    Call external tools and update the message list.
+    :param messages: Original message list
+    :param response: Model response containing tool call requests
+    :return: messages with tool results appended
     """
 
     available_functions = {
@@ -166,7 +166,7 @@ def create_function_response_messages(messages, response):
             # 运行调用的tool
             function_response = fuction_to_call(**tool_args)
         except Exception as e:
-            function_response = "函数运行报错如下:" + str(e)
+            function_response = "Function error: " + str(e)
 
         # 拼接消息队列
         messages.append(
@@ -182,4 +182,4 @@ def create_function_response_messages(messages, response):
 
 if __name__ == "__main__":
     assistant = TurtleSoupAgent()
-    assistant.chat("我想玩一个校园相关海龟汤")
+    assistant.chat("I want to play a story about gold")
